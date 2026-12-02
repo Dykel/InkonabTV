@@ -31,12 +31,9 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.ui.PlayerView;
 
@@ -85,7 +82,6 @@ public class MultiviewActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private SleepTimer sleep;
     private int sleepMin;
-    private DefaultHttpDataSource.Factory http;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -121,12 +117,6 @@ public class MultiviewActivity extends AppCompatActivity {
             finish();
             return;
         }
-
-        http = new DefaultHttpDataSource.Factory()
-            .setUserAgent("InkonabTV/1.0 (Android)")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10000)
-            .setReadTimeoutMs(10000);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -273,12 +263,9 @@ public class MultiviewActivity extends AppCompatActivity {
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true);
-        DefaultLoadControl buffers = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30000, 30000, 1500, 1000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build();
+        DefaultLoadControl buffers = Streams.buffers(30000, 30000, 1500, 1000, 12); // four players share the memory
         ExoPlayer p = t.player = new ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http))
+            .setMediaSourceFactory(Streams.mediaSources(this)
                 .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(12)))
             .setLoadControl(buffers)
             .build();

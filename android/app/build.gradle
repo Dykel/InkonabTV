@@ -82,6 +82,8 @@ dependencies {
     // Native video player: HLS / MPEG-TS / MKV / MP4, plus FFmpeg audio (AC3, EAC3, DTS…) that phones and TVs often lack.
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
+    // OkHttp for streams (connection reuse, HTTP/2, redirects): see Streams.java.
+    implementation "androidx.media3:media3-datasource-okhttp:$media3Version"
     implementation "androidx.media3:media3-ui:$media3Version"
     implementation "androidx.tvprovider:tvprovider:1.0.0"
     implementation "org.jellyfin.media3:media3-ffmpeg-decoder:$media3Version+1"

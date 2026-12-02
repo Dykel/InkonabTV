@@ -48,12 +48,9 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
 import androidx.media3.ui.PlayerView;
@@ -221,25 +218,17 @@ public class PlayerActivity extends AppCompatActivity {
         buildUi();
         sleep = new SleepTimer(this, sleepMin, this::finishWithResult);
 
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-            .setUserAgent("InkonabTV/1.0 (Android)")
-            .setAllowCrossProtocolRedirects(true) // the provider redirects HTTPS → HTTP
-            .setConnectTimeoutMs(10000)
-            .setReadTimeoutMs(10000);
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true);
-        // Slow or unsteady lines: keep up to 2 minutes ahead, start after 2.5 s, and after a freeze
-        // wait for 6 s of video so it doesn't stop again straight away. A lost segment is retried
-        // 8 times before it counts as an error.
-        DefaultLoadControl buffers = new DefaultLoadControl.Builder()
-            // Live: minimum = maximum, so loading never pauses to wait for the buffer to run down.
-            // After a freeze live starts again on 1 s of video: a rough picture beats a stopped one.
-            .setBufferDurationsMs(live ? 120000 : 30000, 120000, live ? 1500 : 2500, live ? 1000 : 6000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build();
+        // Slow or unsteady lines: keep up to 2 minutes ahead (within a third of the app's memory),
+        // start after 2.5 s, and after a freeze wait for 6 s of video so it doesn't stop again
+        // straight away. Live: minimum = maximum, so loading never pauses to wait for the buffer to
+        // run down, and after a freeze it starts again on 1 s of video: a rough picture beats a
+        // stopped one. A lost segment is retried 8 times (live 30) before it counts as an error.
+        DefaultLoadControl buffers = Streams.buffers(live ? 120000 : 30000, 120000, live ? 1500 : 2500, live ? 1000 : 6000, 3);
         player = new ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http))
+            .setMediaSourceFactory(Streams.mediaSources(this)
                 .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(live ? 30 : 8) {
                     // Live: a lost segment is asked for again quickly while what's loaded keeps playing.
                     @Override public long getRetryDelayMsFor(LoadErrorHandlingPolicy.LoadErrorInfo info) {
@@ -286,6 +275,12 @@ public class PlayerActivity extends AppCompatActivity {
                     ended = true;
                     finishWithResult();
                 }
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                if (openedAt > 0) Log.i(LIVE_TAG, "first picture after " + (SystemClock.elapsedRealtime() - openedAt) + " ms");
+                openedAt = 0;
             }
 
             @Override
@@ -414,6 +409,7 @@ public class PlayerActivity extends AppCompatActivity {
     // or VPN server. Freezing again and again drops to the lowest quality the stream offers.
 
     private static final String LIVE_TAG = "InkonabLive";
+    private long openedAt; // when the current stream was opened: logs how long the first picture took
     private static final long LIVE_GUARD_EVERY = 2000, LIVE_STALL = 20000, LIVE_NEW_ROUTE = 90000;
     private static final long LIVE_LOW_FOR = 300000;  // this long without a freeze: full quality again
     private boolean livePlayed, liveRestartQueued, liveLowest;
@@ -1821,6 +1817,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void startPlayback(long startAtMs) {
         if (player == null) return; // the player was closed while a retry or the VPN was on its way
         syncTimeBar();
+        openedAt = SystemClock.elapsedRealtime();
         try {
             JSONObject ch = current();
             JSONArray versions = ch.getJSONArray("versions");
